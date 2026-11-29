@@ -3924,8 +3924,7 @@ body.light-mode #info-section .market-report-output input { color: #172033; back
 }
 #main-deep-dive-container .dd-cached-view .dd-bottom-chat-layout,
 #main-deep-dive-container .dd-cached-view #scenario-panel,
-#main-deep-dive-container .dd-cached-view #dd-premium-widgets,
-#main-deep-dive-container .dd-cached-view .dd-export-btn { display: none !important; }
+#main-deep-dive-container .dd-cached-view #dd-premium-widgets { display: none !important; }
 @media (max-width: 700px) {
     #main-deep-dive-container .dd-taiwan-history-heading,
     #main-deep-dive-container .dd-taiwan-news-heading { align-items: flex-start; flex-direction: column; }
@@ -5671,6 +5670,67 @@ body.light-mode #main-deep-dive-container .dd-taiwan-history .dd-eyebrow,
 body.light-mode #main-deep-dive-container .dd-taiwan-history-summary-action { color: #496b83; }
 body.light-mode #main-deep-dive-container .dd-taiwan-news .dd-eyebrow,
 body.light-mode #main-deep-dive-container .daily-briefing-container .dd-section-kicker { color: #397765; }
+
+/* Keep the full research result on one calm surface, distinct from the page. */
+#main-deep-dive-container .dd-analysis-workspace {
+    box-sizing: border-box;
+    padding: clamp(16px, 2vw, 28px);
+    background: #121a1a;
+    border: 1px solid rgba(116, 161, 145, .28);
+    border-radius: 16px;
+    box-shadow: inset 3px 0 #749b8d, 0 20px 48px rgba(0, 0, 0, .18);
+}
+#main-deep-dive-container .dd-analysis-intro {
+    margin: 0 0 22px;
+    padding: 0 0 22px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid rgba(157, 184, 174, .16);
+    border-radius: 0;
+}
+#main-deep-dive-container .dd-report-column,
+#main-deep-dive-container .dd-chart-card {
+    background: #181c1d;
+    border-color: rgba(165, 184, 174, .14);
+}
+#main-deep-dive-container .dd-wide-chat-interface { background: #181c1d; }
+#main-deep-dive-container .dd-export-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 9px;
+}
+#main-deep-dive-container .dd-export-actions .dd-export-btn {
+    min-height: 40px;
+    font-size: 13px;
+    white-space: nowrap;
+}
+#main-deep-dive-container .dd-export-actions .dd-export-cloud {
+    color: #e5f4eb;
+    background: #355247;
+    border-color: #648e79;
+}
+#main-deep-dive-container .dd-export-actions .dd-export-cloud:hover {
+    color: #fff;
+    background: #426653;
+    border-color: #88b69a;
+}
+#main-deep-dive-container .dd-export-actions .dd-export-local {
+    color: #1a0e05;
+    background: #e89542;
+    border-color: #e89542;
+}
+#main-deep-dive-container .dd-export-actions .dd-export-local:hover {
+    background: #f3a657;
+    border-color: #f3a657;
+}
+#main-deep-dive-container .dd-export-actions .dd-export-btn:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+@media (max-width: 720px) {
+    #main-deep-dive-container .dd-export-actions { justify-content: flex-start; }
+}
 
 /* =========================================================
    Minimal company calendar: earnings, calls and dividends

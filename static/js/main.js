@@ -1,6 +1,6 @@
 const isLocalFlask = ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const baseUrl = isLocalFlask ? window.location.origin : 'https://api.poseidonllp.com';
-const POSEIDON_FRONTEND_BUILD = '20261108-us-one-letter-index';
+const POSEIDON_FRONTEND_BUILD = '20261129-report-export';
 console.info(`[Poseidon] frontend build ${POSEIDON_FRONTEND_BUILD}`);
 const API_KEY = ''; // FMP key is server-side only.
 const BASE_URL = `${baseUrl}/api/fmp/`;
@@ -11544,11 +11544,11 @@ function getCanvasWithBackground(canvas, backgroundColor) {
     return tempCanvas.toDataURL('image/jpeg', 1.0);
 }
 
-async function downloadDashboardPDF(event) {
+async function downloadDashboardPDF(event, destination = 'cloud') {
     if (event) event.preventDefault();
 
     const symbolInput = document.getElementById('dd-stock-input');
-    const symbol = symbolInput ? symbolInput.value.trim().toUpperCase() : 'UNKNOWN';
+    const symbol = (symbolInput?.value.trim().toUpperCase() || 'UNKNOWN').replace(/[^A-Z0-9._-]/g, '').slice(0, 24) || 'UNKNOWN';
 
     // 1. 確認有報告內容
     if (!window.currentReportContent) {
@@ -11557,9 +11557,11 @@ async function downloadDashboardPDF(event) {
     }
 
     // 2. 顯示 Loading 提示
-    const originalBtnText = event.target.innerHTML;
-    event.target.innerHTML = '⏳ 正在產生 PDF...';
-    event.target.disabled = true;
+    const exportButtons = [...document.querySelectorAll('.dd-export-actions .dd-export-btn')];
+    const buttonLabels = exportButtons.map(button => [button, button.innerHTML]);
+    const activeButton = event?.currentTarget;
+    exportButtons.forEach(button => { button.disabled = true; });
+    if (activeButton) activeButton.textContent = '正在產生 PDF…';
 
     try {
         // 3. 收集所有圖表 Base64
@@ -11650,16 +11652,31 @@ async function downloadDashboardPDF(event) {
             body: JSON.stringify({
                 symbol: symbol,
                 report_content: combinedReportContent, // 👈 傳送合併後的心血
-                charts: chartData
+                charts: chartData,
+                destination: destination
             })
         });
 
-        const result = await response.json();
-
-        if (response.ok) {
-            alert(`🎉 PDF 產生成功！\n\n檔案已存入Google Drive/美股資訊`);
-        } else {
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
             throw new Error(result.error || "未知錯誤");
+        }
+        if (destination === 'local') {
+            if (!response.headers.get('Content-Type')?.includes('application/pdf')) {
+                throw new Error('伺服器尚未啟用電腦下載功能，請更新並重啟 API 服務。');
+            }
+            const pdfBlob = await response.blob();
+            const downloadUrl = URL.createObjectURL(pdfBlob);
+            const link = document.createElement('a');
+            link.href = downloadUrl;
+            link.download = `${symbol}_CIO_DeepDive_${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replaceAll('-', '')}.pdf`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(downloadUrl), 60000);
+        } else {
+            await response.json();
+            alert('PDF 已儲存至 Synology 雲端同步資料夾。');
         }
 
     } catch (error) {
@@ -11667,8 +11684,10 @@ async function downloadDashboardPDF(event) {
         alert(`❌ 匯出失敗：${error.message}`);
     } finally {
         // 恢復按鈕狀態
-        event.target.innerHTML = originalBtnText;
-        event.target.disabled = false;
+        buttonLabels.forEach(([button, label]) => {
+            button.innerHTML = label;
+            button.disabled = false;
+        });
     }
 }
 
