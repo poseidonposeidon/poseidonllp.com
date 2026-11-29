@@ -11858,99 +11858,147 @@ function renderValuationAndConsensus(rawData) {
 
 function renderRevenueBreakdown(rawData) {
     const bd = rawData.revenue_breakdown || {};
+    const colors = ['#e67e22', '#f0b90b', '#b56b32', '#8c755e', '#6f6256', '#95a5a6'];
+    const normalize = (rows) => (Array.isArray(rows) ? rows : [])
+        .filter(row => row && /^\d{4}-\d{2}-\d{2}$/.test(row.date) && row.data && typeof row.data === 'object')
+        .filter(row => Object.values(row.data).some(value => typeof value === 'number' && Number.isFinite(value) && value > 0))
+        .sort((a, b) => b.date.localeCompare(a.date));
+    const productRows = normalize(bd.product);
+    const geoRows = normalize(bd.geographic);
+    const controls = document.getElementById('revenue-history-controls');
+    const note = document.getElementById('revenue-history-note');
 
-    const drawPie = (canvasId, dataArray, chartRef, fallbackText, wrapperId) => {
-        const canvas = document.getElementById(canvasId);
-        const wrapper = document.getElementById(wrapperId);
-        if (!canvas) return chartRef;
+    const windowStart = (range) => {
+        const today = new Date();
+        const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+        if (range === 'ytd') return `${today.getFullYear()}-01-01`;
+        if (range === '1y') start.setFullYear(start.getFullYear() - 1);
+        else start.setMonth(start.getMonth() - ({ '1m': 1, '3m': 3, '6m': 6 }[range] || 12));
+        return `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+    };
 
-        // 🌟 防呆：如果沒有數據，連同下方的文字標籤一起隱藏，只顯示提示
-        if (!dataArray || !Array.isArray(dataArray) || dataArray.length === 0 || dataArray[0]['Error Message']) {
-            if (wrapper) wrapper.style.display = 'none'; // 隱藏整個區塊防止破圖
-
-            // 在外層容器插入空資料提示
-            const container = canvas.closest('div[style*="display: flex; justify-content: space-between"]');
-            if (container && !container.querySelector('.no-data-msg-' + canvasId)) {
-                const noDataMsg = document.createElement('div');
-                noDataMsg.className = 'no-data-msg-' + canvasId;
-                noDataMsg.style.cssText = 'color: #666; font-size: 12px; flex: 1; text-align: center; padding: 20px 0;';
-                noDataMsg.innerHTML = fallbackText;
-                container.appendChild(noDataMsg);
-            }
-            return chartRef;
+    const drawSeries = (kind, rows, range) => {
+        const canvas = document.getElementById(`widget-${kind}-chart`);
+        const wrapper = document.getElementById(`${kind === 'product' ? 'product' : 'geo'}-chart-wrapper`);
+        const label = document.getElementById(`${kind === 'product' ? 'product' : 'geo'}-chart-label`);
+        const trend = document.getElementById(`${kind}-revenue-trend`);
+        if (!canvas || !wrapper || !trend) return;
+        const oldChart = kind === 'product' ? widgetProductChart : widgetGeoChart;
+        if (oldChart) oldChart.destroy();
+        const empty = wrapper.parentElement.querySelector(`.no-data-msg-${kind}`);
+        if (empty) empty.remove();
+        trend.replaceChildren();
+        if (!rows.length) {
+            wrapper.style.display = 'none';
+            const msg = document.createElement('p');
+            msg.className = `no-data-msg-${kind}`;
+            msg.style.cssText = 'color:#aaa; flex:1; text-align:center; font-size:12px;';
+            msg.textContent = kind === 'product' ? '無產品分類數據' : '無地區營收數據';
+            wrapper.parentElement.appendChild(msg);
+            if (kind === 'product') widgetProductChart = null;
+            else widgetGeoChart = null;
+            return;
         }
-
-        if (wrapper) wrapper.style.display = 'flex';
-
-        const latestData = dataArray[0];
-
-        // 🌟 核心修復：精準定位！真正的營收數字被包在 `data` 物件裡面
-        const revenueData = latestData.data || {};
-
-        // 將資料轉成陣列並由大到小排序 (不用黑名單了，因為 revenueData 裡面非常乾淨)
-        const segments = Object.entries(revenueData)
-            .filter(([key, value]) => typeof value === 'number' && value > 0)
+        wrapper.style.display = 'flex';
+        // 圓餅圖固定顯示最新可用期別；下方才是所選時間窗內的變化。
+        const latest = rows[0];
+        const ranked = Object.entries(latest.data)
+            .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value > 0)
             .sort((a, b) => b[1] - a[1]);
-
-        // 如果過濾後沒有真正的營收資料，就不畫圖
-        if (segments.length === 0) {
-            if (wrapper) wrapper.style.display = 'none';
-
-            const container = canvas.closest('div[style*="display: flex; justify-content: space-between"]');
-            if (container && !container.querySelector('.no-data-msg-' + canvasId)) {
-                const noDataMsg = document.createElement('div');
-                noDataMsg.className = 'no-data-msg-' + canvasId;
-                noDataMsg.style.cssText = 'color: #666; font-size: 12px; flex: 1; text-align: center; padding: 20px 0;';
-                noDataMsg.innerHTML = fallbackText;
-                container.appendChild(noDataMsg);
-            }
-            return chartRef;
-        }
-
-        const labels = [];
-        const values = [];
-        let others = 0;
-
-        segments.forEach((item, index) => {
-            if (index < 5) { labels.push(item[0]); values.push(item[1]); }
-            else { others += item[1]; }
-        });
-        if (others > 0) { labels.push('Others'); values.push(others); }
-
-        const ctx = canvas.getContext('2d');
-        if (chartRef) chartRef.destroy();
-
-        return new Chart(ctx, {
+        const topNames = ranked.slice(0, 5).map(([name]) => name);
+        const pieLabels = [...topNames];
+        const pieValues = topNames.map(name => latest.data[name]);
+        const other = ranked.slice(5).reduce((sum, [, value]) => sum + value, 0);
+        if (other) { pieLabels.push('其他'); pieValues.push(other); }
+        const chart = new Chart(canvas.getContext('2d'), {
             type: 'pie',
-            data: {
-                labels: labels,
-                datasets: [{
-                    data: values,
-                    backgroundColor: ['#e67e22', '#f0b90b', '#b56b32', '#8c755e', '#6f6256', '#95a5a6'],
-                    borderWidth: 1, borderColor: '#1a1a1a'
-                }]
-            },
-            options: {
-                responsive: true, maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        callbacks: {
-                            label: function(context) {
-                                let total = context.chart._metasets[context.datasetIndex].total;
-                                let pct = ((context.raw / total) * 100).toFixed(1) + '%';
-                                return ` ${context.label}: ${pct}`;
-                            }
-                        }
-                    }
-                }
-            }
+            data: { labels: pieLabels, datasets: [{ data: pieValues, backgroundColor: colors, borderWidth: 1, borderColor: '#1a1a1a' }] },
+            options: { responsive: true, maintainAspectRatio: false, plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: context => {
+                    const total = context.dataset.data.reduce((sum, value) => sum + value, 0);
+                    return ` ${context.label}: ${(context.raw / total * 100).toFixed(1)}%`;
+                } } }
+            } }
+        });
+        if (kind === 'product') widgetProductChart = chart;
+        else widgetGeoChart = chart;
+        label.textContent = `${kind === 'product' ? '產品' : '地區'}佔比 · ${latest.date} ${latest.period || ''}`;
+
+        const start = windowStart(range);
+        const quarterly = rows.filter(row => /^Q[1-4]$/.test(row.period || ''));
+        const inRange = quarterly.filter(row => row.date >= start).reverse();
+        const summary = document.createElement('p');
+        summary.className = 'revenue-history-summary';
+        summary.textContent = inRange.length === 0
+            ? (quarterly.length === 0
+                ? `此舊報告沒有季度歷史資料；圓餅圖為 ${latest.date} ${latest.period || ''}。請重新分析取得季度資料。`
+                : `此期間無新季度資料；圓餅圖為最近可用期別 ${latest.date}。`)
+            : inRange.length === 1
+                ? `期間內僅 ${inRange[0].date} 一期，無法比較變化。`
+                : `期間內 ${inRange.length} 期季度營收結構`;
+        trend.appendChild(summary);
+        if (!inRange.length) return;
+        const names = [...new Set(inRange.flatMap(row => Object.keys(row.data)))];
+        const totals = Object.fromEntries(names.map(name => [name, inRange.reduce((sum, row) => sum + (Number(row.data[name]) > 0 ? Number(row.data[name]) : 0), 0)]));
+        const ordered = names.sort((a, b) => totals[b] - totals[a]);
+        const shown = ordered.slice(0, 5);
+        const legend = document.createElement('div');
+        legend.className = 'revenue-history-legend';
+        shown.forEach((name, index) => {
+            const item = document.createElement('span');
+            const swatch = document.createElement('i');
+            swatch.style.backgroundColor = colors[index];
+            item.append(swatch, document.createTextNode(name));
+            legend.appendChild(item);
+        });
+        if (ordered.length > 5) {
+            const item = document.createElement('span');
+            const swatch = document.createElement('i');
+            swatch.style.backgroundColor = colors[5];
+            item.append(swatch, document.createTextNode('其他'));
+            legend.appendChild(item);
+        }
+        trend.appendChild(legend);
+        inRange.forEach(row => {
+            const total = Object.values(row.data).reduce((sum, value) => sum + (typeof value === 'number' && value > 0 ? value : 0), 0);
+            const line = document.createElement('div');
+            line.className = 'revenue-history-line';
+            const date = document.createElement('time');
+            date.textContent = row.date;
+            const bar = document.createElement('div');
+            bar.className = 'revenue-history-bar';
+            const entries = shown.map(name => [name, row.data[name] || 0]);
+            if (ordered.length > 5) entries.push(['其他', ordered.slice(5).reduce((sum, name) => sum + (row.data[name] || 0), 0)]);
+            entries.forEach(([name, value], index) => {
+                if (!(value > 0)) return;
+                const segment = document.createElement('span');
+                const pct = value / total * 100;
+                segment.style.width = `${pct}%`;
+                segment.style.backgroundColor = colors[index];
+                segment.title = `${row.date} ${name}: ${pct.toFixed(1)}%`;
+                bar.appendChild(segment);
+            });
+            line.append(date, bar);
+            trend.appendChild(line);
         });
     };
 
-    // 呼叫時傳入 wrapper 的 ID
-    widgetProductChart = drawPie('widget-product-chart', bd.product, widgetProductChart, '無產品分類數據', 'product-chart-wrapper');
-    widgetGeoChart = drawPie('widget-geo-chart', bd.geographic, widgetGeoChart, '無地區營收數據', 'geo-chart-wrapper');
+    const renderRange = (range) => {
+        controls?.querySelectorAll('button[data-range]').forEach(button => {
+            const active = button.dataset.range === range;
+            button.classList.toggle('is-active', active);
+            button.setAttribute('aria-pressed', String(active));
+        });
+        if (note) note.textContent = 'FMP 季度財報口徑；1M／3M／6M／YTD／1Y 依財報期間截止日篩選，並非逐月營收。圓餅圖為最新可用期別。';
+        drawSeries('product', productRows, range);
+        drawSeries('geo', geoRows, range);
+    };
+    if (controls) controls.onclick = event => {
+        const button = event.target.closest('button[data-range]');
+        if (button && controls.contains(button)) renderRange(button.dataset.range);
+    };
+    renderRange('1y');
 }
 
 function renderSmartMoneyList(rawData) {
