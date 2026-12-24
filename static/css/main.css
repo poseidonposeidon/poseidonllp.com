@@ -5276,6 +5276,23 @@ body.light-mode #main-deep-dive-container .sector-btn { color: #475569; }
     box-shadow: none !important;
 }
 #main-deep-dive-container .dd-premium-widgets h4 { color: #f0a23a !important; }
+#main-deep-dive-container .dd-premium-widgets.dd-taiwan-revenue-only > .dd-us-widget {
+    display: none !important;
+}
+#main-deep-dive-container .dd-premium-widgets.dd-taiwan-revenue-only > .dd-revenue-widget {
+    grid-column: 1 / -1 !important;
+}
+.revenue-source-info {
+    color: #b7c4c8;
+    font-size: 12px;
+    line-height: 1.6;
+}
+.revenue-source-info a,
+.revenue-history-line a {
+    color: #f0a23a;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
 
 #main-deep-dive-container .dd-charts-column { gap: 14px; }
 .dd-chart-column-heading {

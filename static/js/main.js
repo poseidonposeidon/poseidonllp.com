@@ -11701,12 +11701,14 @@ let widgetGeoChart = null;
 function renderPremiumWidgets(rawData) {
     const container = document.getElementById('dd-premium-widgets');
     if (!container) return;
+    const isTaiwan = rawData.market === 'TW';
+    container.classList.toggle('dd-taiwan-revenue-only', isTaiwan);
 
     // 🌟 升級版防呆：只要有「估值共識」、「營收拆解」或「內部人交易」其中一項進階數據，就顯示區塊
     if (
-        rawData.wall_street_consensus ||
+        (!isTaiwan && rawData.wall_street_consensus) ||
         rawData.revenue_breakdown ||
-        (rawData.insider_transactions && rawData.insider_transactions.length > 0)
+        (!isTaiwan && rawData.insider_transactions && rawData.insider_transactions.length > 0)
     ) {
         container.style.display = 'grid';
     } else {
@@ -11715,9 +11717,9 @@ function renderPremiumWidgets(rawData) {
     }
 
     // 依序呼叫三個子渲染函式，繪製各自的卡片
-    renderValuationAndConsensus(rawData);
+    if (!isTaiwan) renderValuationAndConsensus(rawData);
     renderRevenueBreakdown(rawData);
-    renderSmartMoneyList(rawData);
+    if (!isTaiwan) renderSmartMoneyList(rawData);
 }
 
 function renderValuationAndConsensus(rawData) {
@@ -11858,6 +11860,10 @@ function renderValuationAndConsensus(rawData) {
 
 function renderRevenueBreakdown(rawData) {
     const bd = rawData.revenue_breakdown || {};
+    const isReportedShare = bd.measurement === 'reported_share_percent';
+    const displaySegment = name => isReportedShare ? ({
+        'Mobile Phone': '手機', 'Smart Edge Platforms': '智慧邊緣平台', 'Power IC': '電源 IC'
+    }[name] || name) : name;
     const colors = ['#e67e22', '#f0b90b', '#b56b32', '#8c755e', '#6f6256', '#95a5a6'];
     const normalize = (rows) => (Array.isArray(rows) ? rows : [])
         .filter(row => row && /^\d{4}-\d{2}-\d{2}$/.test(row.date) && row.data && typeof row.data === 'object')
@@ -11867,6 +11873,32 @@ function renderRevenueBreakdown(rawData) {
     const geoRows = normalize(bd.geographic);
     const controls = document.getElementById('revenue-history-controls');
     const note = document.getElementById('revenue-history-note');
+    const sourceInfo = document.getElementById('revenue-source-info');
+    const officialLink = (row) => {
+        if (!row?.source_url || !isReportedShare) return null;
+        try {
+            const url = new URL(row.source_url);
+            return url.protocol === 'https:' && url.hostname === 'www.mediatek.com'
+                ? `${url.href}#page=${Number(row.source_page) || 1}` : null;
+        } catch { return null; }
+    };
+    if (sourceInfo) {
+        sourceInfo.replaceChildren();
+        if (isReportedShare) {
+            sourceInfo.append(document.createTextNode(bd.source_note || '公司官方法說簡報；占比為四捨五入的百分比，並非營收金額。'));
+            const latest = productRows[0];
+            const url = officialLink(latest);
+            if (url) {
+                sourceInfo.append(document.createTextNode(' '));
+                const link = document.createElement('a');
+                link.href = url;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.textContent = `查看 ${latest.date} 原始簡報第 ${latest.source_page} 頁 ↗`;
+                sourceInfo.appendChild(link);
+            }
+        }
+    }
 
     const windowStart = (range) => {
         const today = new Date();
@@ -11893,7 +11925,7 @@ function renderRevenueBreakdown(rawData) {
             const msg = document.createElement('p');
             msg.className = `no-data-msg-${kind}`;
             msg.style.cssText = 'color:#aaa; flex:1; text-align:center; font-size:12px;';
-            msg.textContent = kind === 'product' ? '無產品分類數據' : '無地區營收數據';
+            msg.textContent = kind === 'product' ? '無產品分類數據' : (isReportedShare ? '此官方簡報未提供可核對的地區分類' : '無地區營收數據');
             wrapper.parentElement.appendChild(msg);
             if (kind === 'product') widgetProductChart = null;
             else widgetGeoChart = null;
@@ -11912,12 +11944,12 @@ function renderRevenueBreakdown(rawData) {
         if (other) { pieLabels.push('其他'); pieValues.push(other); }
         const chart = new Chart(canvas.getContext('2d'), {
             type: 'pie',
-            data: { labels: pieLabels, datasets: [{ data: pieValues, backgroundColor: colors, borderWidth: 1, borderColor: '#1a1a1a' }] },
+            data: { labels: pieLabels.map(displaySegment), datasets: [{ data: pieValues, backgroundColor: colors, borderWidth: 1, borderColor: '#1a1a1a' }] },
             options: { responsive: true, maintainAspectRatio: false, plugins: {
                 legend: { display: false },
                 tooltip: { callbacks: { label: context => {
                     const total = context.dataset.data.reduce((sum, value) => sum + value, 0);
-                    return ` ${context.label}: ${(context.raw / total * 100).toFixed(1)}%`;
+                    return ` ${context.label}: ${isReportedShare ? `${context.raw}%（公司公布，四捨五入）` : `${(context.raw / total * 100).toFixed(1)}%`}`;
                 } } }
             } }
         });
@@ -11949,7 +11981,7 @@ function renderRevenueBreakdown(rawData) {
             const item = document.createElement('span');
             const swatch = document.createElement('i');
             swatch.style.backgroundColor = colors[index];
-            item.append(swatch, document.createTextNode(name));
+            item.append(swatch, document.createTextNode(displaySegment(name)));
             legend.appendChild(item);
         });
         if (ordered.length > 5) {
@@ -11964,8 +11996,15 @@ function renderRevenueBreakdown(rawData) {
             const total = Object.values(row.data).reduce((sum, value) => sum + (typeof value === 'number' && value > 0 ? value : 0), 0);
             const line = document.createElement('div');
             line.className = 'revenue-history-line';
-            const date = document.createElement('time');
+            const sourceUrl = officialLink(row);
+            const date = document.createElement(sourceUrl ? 'a' : 'time');
             date.textContent = row.date;
+            if (sourceUrl) {
+                date.href = sourceUrl;
+                date.target = '_blank';
+                date.rel = 'noopener noreferrer';
+                date.title = `公司法說簡報第 ${row.source_page} 頁`;
+            }
             const bar = document.createElement('div');
             bar.className = 'revenue-history-bar';
             const entries = shown.map(name => [name, row.data[name] || 0]);
@@ -11976,7 +12015,7 @@ function renderRevenueBreakdown(rawData) {
                 const pct = value / total * 100;
                 segment.style.width = `${pct}%`;
                 segment.style.backgroundColor = colors[index];
-                segment.title = `${row.date} ${name}: ${pct.toFixed(1)}%`;
+                segment.title = `${row.date} ${displaySegment(name)}: ${isReportedShare ? `${value}%（公司公布，四捨五入）` : `${pct.toFixed(1)}%`}`;
                 bar.appendChild(segment);
             });
             line.append(date, bar);
@@ -11990,7 +12029,9 @@ function renderRevenueBreakdown(rawData) {
             button.classList.toggle('is-active', active);
             button.setAttribute('aria-pressed', String(active));
         });
-        if (note) note.textContent = 'FMP 季度財報口徑；1M／3M／6M／YTD／1Y 依財報期間截止日篩選，並非逐月營收。圓餅圖為最新可用期別。';
+        if (note) note.textContent = isReportedShare
+            ? '公司法說簡報季度占比；1M／3M／6M／YTD／1Y 依季度截止日篩選，不代表逐月變化。圓餅圖為最新可用期別。'
+            : 'FMP 季度財報口徑；1M／3M／6M／YTD／1Y 依財報期間截止日篩選，並非逐月營收。圓餅圖為最新可用期別。';
         drawSeries('product', productRows, range);
         drawSeries('geo', geoRows, range);
     };
